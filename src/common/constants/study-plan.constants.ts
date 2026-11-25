@@ -124,6 +124,17 @@ export const STUDY_PLAN_DAY_MISTAKES_MAX = 300;
 /** All days together (a bank has ~1k tickets; keeps the progress row small). */
 export const STUDY_PLAN_MISTAKES_TOTAL_MAX = 1000;
 export const STUDY_PLAN_QUESTION_ID_MAX = 1_000_000;
+/**
+ * Days the user moved the plan's dates forward after missing days
+ * (progress `shift`). A year is far beyond any real plan.
+ */
+export const STUDY_PLAN_SHIFT_MAX_DAYS = 365;
+
+/** Plans GET /study-plans/history returns (newest first). */
+export const STUDY_PLAN_HISTORY_LIMIT = 10;
+
+/** Hex characters of a plan day's content hash (`PlanDay.hash`, progress `dayHashes`). */
+export const STUDY_PLAN_DAY_HASH_LENGTH = 12;
 
 /** `study_plans.revision` is a Postgres int. */
 export const STUDY_PLAN_REVISION_MAX = 2_147_483_647;

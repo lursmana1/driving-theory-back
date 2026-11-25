@@ -1,5 +1,6 @@
 import {
   CREATE_PLAN_SQL,
+  DELETE_PLAN_SQL,
   planWriteQuery,
   UPDATE_PLAN_SQL,
   UPSERT_PLAN_SQL,
@@ -18,8 +19,57 @@ describe('saved plan SQL', () => {
     expect(placeholders(sql)).toEqual(
       Array.from({ length: n }, (_, i) => `$${i + 1}`).sort(),
     );
-    expect(sql).toMatch(/RETURNING revision\s*\)\s*SELECT revision FROM saved/);
-    expect(sql).not.toContain('createdAt');
+    expect(sql).toMatch(
+      /RETURNING revision\s*\)[\s\S]*SELECT revision FROM saved$/,
+    );
+    // A new row takes the DB default for createdAt.
+    expect(sql).not.toMatch(/INSERT INTO study_plans \([^)]*createdAt/);
+  });
+
+  it.each([
+    ['upsert', UPSERT_PLAN_SQL],
+    ['update', UPDATE_PLAN_SQL],
+  ])(
+    '%s moves createdAt only when the plan is replaced by another',
+    (_l, sql) => {
+      expect(sql).toMatch(/"createdAt" = CASE\s+WHEN \(/);
+      expect(sql).toMatch(
+        /IS DISTINCT FROM[\s\S]*THEN[\s\S]*ELSE (study_plans\.)?"createdAt"\s+END/,
+      );
+    },
+  );
+
+  it('create never touches createdAt', () => {
+    expect(CREATE_PLAN_SQL).not.toContain('"createdAt" =');
+  });
+
+  it.each([
+    ['upsert', UPSERT_PLAN_SQL],
+    ['update', UPDATE_PLAN_SQL],
+  ])(
+    '%s archives the old plan only when it is replaced by another one with progress',
+    (_l, sql) => {
+      expect(sql).toContain('INSERT INTO study_plan_history');
+      // Only once the write happened (no row in `saved` = no archive).
+      expect(sql).toContain('FROM old CROSS JOIN saved');
+      expect(sql).toContain(
+        'IS DISTINCT FROM ($2::smallint, $3::smallint, $4::date)',
+      );
+      expect(sql).toContain("old.progress->'done' <> '{}'::jsonb");
+    },
+  );
+
+  it('create never archives (there was no plan)', () => {
+    expect(CREATE_PLAN_SQL).not.toContain('study_plan_history');
+  });
+
+  it('delete moves a plan with progress into the history', () => {
+    expect(DELETE_PLAN_SQL).toMatch(
+      /DELETE FROM study_plans\s+WHERE "userId" = \$1::int/,
+    );
+    expect(DELETE_PLAN_SQL).toContain('INSERT INTO study_plan_history');
+    expect(DELETE_PLAN_SQL).toContain("gone.progress->'done' <> '{}'::jsonb");
+    expect(placeholders(DELETE_PLAN_SQL)).toEqual(['$1', '$2']);
   });
 
   it('every write bumps the revision except a fresh insert (DB default 1)', () => {

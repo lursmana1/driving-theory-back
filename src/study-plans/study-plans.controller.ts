@@ -24,6 +24,7 @@ import type {
   PlanDaySession,
   PlanQuery,
   SavedStudyPlanView,
+  StudyPlanHistoryView,
   StudyPlanPreview,
 } from './study-plans.types.js';
 
@@ -92,6 +93,14 @@ export class StudyPlansController {
     @Body() body: SavePlanDto,
   ): Promise<SavedStudyPlanView> {
     return this.saved.saveMine(req.user.userId, body);
+  }
+
+  /** Plans the caller left (picked another or reset), newest first. */
+  @Get('history')
+  @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control', 'no-store')
+  listHistory(@Req() req: AuthRequest): Promise<StudyPlanHistoryView[]> {
+    return this.saved.listHistory(req.user.userId);
   }
 
   @Delete('me')
