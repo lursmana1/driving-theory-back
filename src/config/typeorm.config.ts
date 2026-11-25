@@ -11,6 +11,7 @@ import { Question } from '../questions/entities/question.entity';
 import { User } from '../users/entities/user.entity';
 import { PasswordReset } from '../auth/entities/password-reset.entity';
 import { StudyPlan } from '../study-plans/entities/study-plan.entity';
+import { StudyPlanHistory } from '../study-plans/entities/study-plan-history.entity';
 import { LearningCard } from '../learning-cards/entities/learning-card.entity';
 import { LearningCardText } from '../learning-cards/entities/learning-card-text.entity';
 import { QuestionCard } from '../learning-cards/entities/question-card.entity';
@@ -24,6 +25,7 @@ export const TYPEORM_ENTITIES = [
   PracticeAnswer,
   QuestionProgress,
   StudyPlan,
+  StudyPlanHistory,
   LearningCard,
   LearningCardText,
   QuestionCard,

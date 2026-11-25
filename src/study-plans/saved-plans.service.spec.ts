@@ -6,6 +6,7 @@ import {
 import { SavedPlansService } from './saved-plans.service';
 import {
   CREATE_PLAN_SQL,
+  DELETE_PLAN_SQL,
   UPDATE_PLAN_SQL,
   UPSERT_PLAN_SQL,
 } from './saved-plans.sql';
@@ -33,7 +34,12 @@ function setup(
     query: jest.fn().mockResolvedValue(written),
     delete: jest.fn().mockResolvedValue(undefined),
   };
-  return { repo, service: new SavedPlansService(repo as never) };
+  const history = { find: jest.fn().mockResolvedValue([]) };
+  return {
+    repo,
+    history,
+    service: new SavedPlansService(repo as never, history as never),
+  };
 }
 
 const dto: SavePlanDto = {
@@ -80,6 +86,59 @@ describe('SavedPlansService', () => {
     expect(params[6]).toBeInstanceOf(Date);
   });
 
+  it('stores and returns the shift', async () => {
+    const { service, repo } = setup();
+    const view = await service.saveMine(7, { ...dto, shift: 2 });
+    const [, params] = lastQuery(repo);
+    const saved = JSON.parse(params[5] as string) as { shift?: number };
+    expect(saved.shift).toBe(2);
+    expect(view.shift).toBe(2);
+  });
+
+  it('an older client (no shift / dayHashes / completed) keeps the stored ones for the same plan', async () => {
+    const stored = {
+      ...row,
+      progress: {
+        done: {},
+        tests: {},
+        mistakes: {},
+        shift: 4,
+        dayHashes: { '0': 'a1b2c3d4e5f6' },
+        completed: { '0': '2026-11-04' },
+      },
+    };
+    const { service, repo } = setup(stored);
+    await service.saveMine(7, { ...dto, baseRevision: 3 });
+    const [, params] = lastQuery(repo);
+    expect(JSON.parse(params[5] as string)).toMatchObject({
+      shift: 4,
+      dayHashes: { '0': 'a1b2c3d4e5f6' },
+      completed: { '0': '2026-11-04' },
+    });
+  });
+
+  it('a newer client’s values win, and another plan never inherits them', async () => {
+    const stored = {
+      ...row,
+      progress: { done: {}, tests: {}, mistakes: {}, shift: 4 },
+    };
+    const sent = setup(stored);
+    await sent.service.saveMine(7, {
+      ...dto,
+      shift: 0,
+      dayHashes: {},
+      completed: {},
+    });
+    expect(sent.repo.findOne).not.toHaveBeenCalled();
+    const [, sentParams] = lastQuery(sent.repo);
+    expect(JSON.parse(sentParams[5] as string)).not.toHaveProperty('shift');
+
+    const other = setup({ ...stored, startDay: '2026-10-01' });
+    await other.service.saveMine(7, dto);
+    const [, otherParams] = lastQuery(other.repo);
+    expect(JSON.parse(otherParams[5] as string)).not.toHaveProperty('shift');
+  });
+
   it('baseRevision 0: create only', async () => {
     const { service, repo } = setup();
     await service.saveMine(7, { ...dto, baseRevision: 0 });
@@ -99,8 +158,15 @@ describe('SavedPlansService', () => {
 
   it('returns what it wrote with the new revision, without reading the row back', async () => {
     const { service, repo } = setup();
+    // A current client sends every progress field, so nothing is read.
     await expect(
-      service.saveMine(7, { ...dto, baseRevision: 4 }),
+      service.saveMine(7, {
+        ...dto,
+        shift: 0,
+        dayHashes: {},
+        completed: {},
+        baseRevision: 4,
+      }),
     ).resolves.toMatchObject({
       categoryId: 1,
       dayCount: 14,
@@ -147,9 +213,41 @@ describe('SavedPlansService', () => {
     expect(repo.query).not.toHaveBeenCalled();
   });
 
-  it('deletes only the caller’s row', async () => {
+  it('deletes only the caller’s row, keeping it in the history', async () => {
     const { service, repo } = setup();
     await service.deleteMine(7);
-    expect(repo.delete).toHaveBeenCalledWith({ userId: 7 });
+    const [sql, params] = lastQuery(repo);
+    expect(sql).toBe(DELETE_PLAN_SQL);
+    expect(params[0]).toBe(7);
+    expect(params[1]).toBeInstanceOf(Date);
+  });
+
+  it('history: the caller’s, newest first, summarised', async () => {
+    const { service, history } = setup();
+    history.find.mockResolvedValue([
+      {
+        categoryId: 1,
+        dayCount: 14,
+        startDay: '2026-11-01',
+        examDay: null,
+        startedAt: new Date('2026-11-01T08:00:00Z'),
+        endedAt: new Date('2026-11-10T08:00:00Z'),
+        progress: {
+          done: { '0': { '0': '2026-11-01' }, '1': {} },
+          tests: {},
+          mistakes: {},
+          completed: { '0': '2026-11-01' },
+        },
+      },
+    ]);
+    const list = await service.listHistory(7);
+    expect(history.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: 7 },
+        order: { endedAt: 'DESC' },
+      }),
+    );
+    expect(list[0]).toMatchObject({ daysActive: 1, daysCompleted: 1 });
+    expect(list[0]).not.toHaveProperty('progress');
   });
 });

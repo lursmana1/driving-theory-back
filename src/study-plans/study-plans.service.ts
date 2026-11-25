@@ -14,6 +14,7 @@ import {
   daySessionSeed,
   olderQuestionIds,
 } from './schedule/day-session.util.js';
+import { dayHash } from './schedule/day-hash.util.js';
 import {
   isStudyDay,
   resolvePlanLength,
@@ -56,8 +57,17 @@ function toPreviewLesson({
   };
 }
 
-function toPreviewDay({ carryIds, optionalIds, ...day }: PlanDay): PreviewDay {
-  return { ...day, lessons: day.lessons.map(toPreviewLesson) };
+function toPreviewDay(
+  plan: PlanDay,
+  categoryId: number,
+  dayCount: number,
+): PreviewDay {
+  const { carryIds, optionalIds, ...day } = plan;
+  return {
+    ...day,
+    lessons: day.lessons.map(toPreviewLesson),
+    hash: dayHash(plan, daySessionSeed(categoryId, dayCount, plan.index)),
+  };
 }
 
 /**
@@ -183,7 +193,9 @@ export class StudyPlansService {
       intensive: schedule.dayCount < STUDY_PLAN_RECOMMENDED_MIN_DAYS,
       daysForTargetMinutes: targetDays,
       targetMinutes: STUDY_PLAN_TARGET_MINUTES,
-      days: schedule.days.map(toPreviewDay),
+      days: schedule.days.map((day) =>
+        toPreviewDay(day, query.categoryId, schedule.dayCount),
+      ),
     };
   }
 
@@ -210,7 +222,7 @@ export class StudyPlansService {
       this.cards.loadLessonCards(day.lessons, input, lang),
     ]);
     return {
-      ...toPreviewDay(day),
+      ...toPreviewDay(day, query.categoryId, schedule.dayCount),
       categoryId: query.categoryId,
       dayCount: schedule.dayCount,
       steps,

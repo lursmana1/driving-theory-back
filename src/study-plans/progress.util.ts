@@ -1,9 +1,11 @@
 import {
+  STUDY_PLAN_DAY_HASH_LENGTH,
   STUDY_PLAN_DAY_MISTAKES_MAX,
   STUDY_PLAN_MAX_DAYS,
   STUDY_PLAN_MISTAKES_TOTAL_MAX,
   STUDY_PLAN_QUESTION_ID_MAX,
   STUDY_PLAN_MAX_STEPS_PER_DAY,
+  STUDY_PLAN_SHIFT_MAX_DAYS,
   STUDY_PLAN_TEST_MAX_QUESTIONS,
 } from '../common/constants/study-plan.constants.js';
 import { isStudyDay } from './schedule/plan-length.util.js';
@@ -24,6 +26,28 @@ function isIntIn(value: unknown, min: number, max: number): value is number {
   );
 }
 
+const DAY_HASH = new RegExp(`^[0-9a-f]{${STUDY_PLAN_DAY_HASH_LENGTH}}$`);
+
+/**
+ * Optional `dayIndex → string` map (`dayHashes`, `completed`): every key a
+ * day of the plan, every value passing `isValue`. Null when out of shape.
+ */
+function parseDayMap(
+  input: unknown,
+  maxDays: number,
+  isValue: (value: string) => boolean,
+): Record<string, string> | null {
+  if (input === undefined) return {};
+  if (!isPlainObject(input)) return null;
+  const out: Record<string, string> = {};
+  for (const [day, value] of Object.entries(input)) {
+    if (!isIndexKey(day, maxDays)) return null;
+    if (typeof value !== 'string' || !isValue(value)) return null;
+    out[day] = value;
+  }
+  return out;
+}
+
 function isTestResult(value: unknown): value is DayTestResult {
   if (!isPlainObject(value)) return false;
   const { correct, total, passed } = value;
@@ -38,19 +62,36 @@ function isTestResult(value: unknown): value is DayTestResult {
  * Validates client-sent plan progress and returns a clean copy (only the
  * known fields). Null when anything is out of shape: day keys 0..dayCount−1,
  * step keys 0..MAX_STEPS−1, done values real `YYYY-MM-DD` days, test scores
- * within the test size, mistakes = bounded lists of question ids. Bounded,
- * so a row stays small.
+ * within the test size, mistakes = bounded lists of question ids, shift =
+ * whole days 0..SHIFT_MAX, dayHashes = day content hashes, completed = study
+ * days. The last three are optional and kept only when set. Bounded, so a
+ * row stays small.
  */
 export function parsePlanProgress(
-  input: { done: unknown; tests: unknown; mistakes?: unknown },
+  input: {
+    done: unknown;
+    tests: unknown;
+    mistakes?: unknown;
+    shift?: unknown;
+    dayHashes?: unknown;
+    completed?: unknown;
+  },
   dayCount: number,
 ): StudyPlanProgress | null {
   const maxDays = Math.min(dayCount, STUDY_PLAN_MAX_DAYS);
   if (!isPlainObject(input.done) || !isPlainObject(input.tests)) return null;
+  // Optional, like mistakes: older clients send none (= not moved).
+  const shift = input.shift ?? 0;
+  if (!isIntIn(shift, 0, STUDY_PLAN_SHIFT_MAX_DAYS)) return null;
   // Optional: clients before the mistakes list send none, and since a save
   // replaces the whole plan, such a save stores no mistakes.
   const mistakesIn = input.mistakes ?? {};
   if (!isPlainObject(mistakesIn)) return null;
+  const dayHashes = parseDayMap(input.dayHashes, maxDays, (h) =>
+    DAY_HASH.test(h),
+  );
+  const completed = parseDayMap(input.completed, maxDays, isStudyDay);
+  if (!dayHashes || !completed) return null;
 
   const done: StudyPlanProgress['done'] = {};
   for (const [day, steps] of Object.entries(input.done)) {
@@ -86,5 +127,12 @@ export function parsePlanProgress(
     if (mistakeCount > STUDY_PLAN_MISTAKES_TOTAL_MAX) return null;
     if (ids.length > 0) mistakes[day] = [...new Set(ids)];
   }
-  return { done, tests, mistakes };
+  return {
+    done,
+    tests,
+    mistakes,
+    ...(shift > 0 ? { shift } : {}),
+    ...(Object.keys(dayHashes).length > 0 ? { dayHashes } : {}),
+    ...(Object.keys(completed).length > 0 ? { completed } : {}),
+  };
 }

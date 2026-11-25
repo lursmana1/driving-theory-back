@@ -12,6 +12,7 @@ import {
   STUDY_PLAN_MAX_DAYS,
   STUDY_PLAN_MIN_DAYS,
   STUDY_PLAN_REVISION_MAX,
+  STUDY_PLAN_SHIFT_MAX_DAYS,
 } from '../../common/constants/study-plan.constants.js';
 
 /**
@@ -49,6 +50,23 @@ export class SavePlanDto {
   @IsOptional()
   @IsObject()
   mistakes?: Record<string, unknown>;
+
+  /** Days the plan was moved forward after missed days. Optional for older clients. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(STUDY_PLAN_SHIFT_MAX_DAYS)
+  shift?: number;
+
+  /** dayIndex → day content hash. Checked by `parsePlanProgress`. Optional for older clients. */
+  @IsOptional()
+  @IsObject()
+  dayHashes?: Record<string, unknown>;
+
+  /** dayIndex → study day the day was finished. Optional for older clients. */
+  @IsOptional()
+  @IsObject()
+  completed?: Record<string, unknown>;
 
   /**
    * The `revision` the client read: 0 = it saw no plan (create only), n =

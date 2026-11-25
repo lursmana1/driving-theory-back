@@ -86,4 +86,46 @@ describe('parsePlanProgress', () => {
   ])('rejects %s', (_label, input) => {
     expect(parsePlanProgress(input, 14)).toBeNull();
   });
+
+  it('keeps a positive shift and drops a zero one', () => {
+    expect(
+      parsePlanProgress({ done: {}, tests: {}, shift: 3 }, 14)?.shift,
+    ).toBe(3);
+    expect(
+      parsePlanProgress({ done: {}, tests: {}, shift: 0 }, 14),
+    ).not.toHaveProperty('shift');
+  });
+
+  it.each([
+    ['negative', -1],
+    ['past the max', 366],
+    ['not an int', 1.5],
+    ['a string', '2'],
+  ])('rejects a shift that is %s', (_label, shift) => {
+    expect(parsePlanProgress({ done: {}, tests: {}, shift }, 14)).toBeNull();
+  });
+
+  it('keeps day hashes and finished days', () => {
+    const out = parsePlanProgress(
+      {
+        done: {},
+        tests: {},
+        dayHashes: { '0': 'a1b2c3d4e5f6' },
+        completed: { '0': '2026-11-20' },
+      },
+      7,
+    );
+    expect(out?.dayHashes).toEqual({ '0': 'a1b2c3d4e5f6' });
+    expect(out?.completed).toEqual({ '0': '2026-11-20' });
+  });
+
+  it.each([
+    ['a short hash', { dayHashes: { '0': 'abc' } }],
+    ['an upper-case hash', { dayHashes: { '0': 'A1B2C3D4E5F6' } }],
+    ['a hash for a day past the plan', { dayHashes: { '7': 'a1b2c3d4e5f6' } }],
+    ['completed not a date', { completed: { '0': 'yesterday' } }],
+    ['completed not a map', { completed: ['2026-11-20'] }],
+  ])('rejects %s', (_label, extra) => {
+    expect(parsePlanProgress({ done: {}, tests: {}, ...extra }, 7)).toBeNull();
+  });
 });

@@ -128,6 +128,8 @@ export type PreviewDay = Omit<
   'lessons' | 'carryIds' | 'optionalIds'
 > & {
   lessons: PreviewLesson[];
+  /** Content hash (`dayHash`): changes when the day's tickets or steps do. */
+  hash: string;
 };
 
 export type StudyPlanPreview = Omit<PlanSchedule, 'days'> & {
@@ -185,6 +187,32 @@ export type StudyPlanProgress = {
   tests: Record<string, DayTestResult>;
   /** dayIndex → question ids answered wrong that day and not fixed yet. */
   mistakes: Record<string, number[]>;
+  /**
+   * Days the plan's dates were moved forward after missed days (day i is
+   * planned on `startDay + shift + i`). Absent = 0.
+   */
+  shift?: number;
+  /**
+   * dayIndex → `PlanDay.hash` the day had when the user worked on it.
+   * Absent for plans saved before it existed.
+   */
+  dayHashes?: Record<string, string>;
+  /** dayIndex → study day the day's required steps were all done. */
+  completed?: Record<string, string>;
+};
+
+/** A plan the user left (GET /study-plans/history): the choice and a summary. */
+export type StudyPlanHistoryView = {
+  categoryId: number;
+  dayCount: number;
+  startDay: string;
+  examDay: string | null;
+  startedAt: Date;
+  endedAt: Date;
+  /** Days with at least one done step. */
+  daysActive: number;
+  /** Days recorded as finished (`completed`; plans before it existed: 0). */
+  daysCompleted: number;
 };
 
 export type SavedStudyPlanView = {
@@ -195,6 +223,9 @@ export type SavedStudyPlanView = {
   done: StudyPlanProgress['done'];
   tests: StudyPlanProgress['tests'];
   mistakes: StudyPlanProgress['mistakes'];
+  shift: number;
+  dayHashes: Record<string, string>;
+  completed: Record<string, string>;
   /** Send back as `baseRevision` on the next save. */
   revision: number;
   updatedAt: Date;
