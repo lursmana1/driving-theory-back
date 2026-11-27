@@ -1,6 +1,8 @@
 /**
  * Shared by `sync-card-audio.ts` (record) and `upload-card-audio.ts` (upload):
- * which text a sign's audio reads, and the file name that text records to.
+ * which text a card's audio reads, and the file name that text records to.
+ * Sign cards: `<signs-dir>/tutor/<lang>.json` (slug -> text). Rule cards (`--rules`):
+ * `<rules-dir>/tutor/<lang>.json` (card id -> short spoken text, also shown on the card).
  */
 import crypto from 'crypto';
 import fs from 'fs';
@@ -45,4 +47,12 @@ export function readCardAudioTexts(
     ...readCardTexts(signsDir, lang),
     ...readTexts(path.join(signsDir, 'tutor', `${lang}-audio.json`)),
   };
+}
+
+/** card id -> the rule card's short text, shown on the card and read aloud. */
+export function readRuleCardTexts(
+  rulesDir: string,
+  lang: CardAudioLang,
+): Record<string, string> {
+  return readTexts(path.join(rulesDir, 'tutor', `${lang}.json`));
 }

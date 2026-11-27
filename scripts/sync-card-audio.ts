@@ -20,6 +20,12 @@
  *   ... --flash                                          # Flash TTS when Pro hits its daily quota
  *   ... --signs-dir=../prava/src/data/signs --out=D:\clips\ka-cards
  *
+ * Rule cards: `--rules` instead of `--groups` reads `<rules-dir>/tutor/<lang>.json`
+ * (card id -> text) and keeps its own `manifest-rules.json` next to the sign one:
+ *   npm run audio:cards -- --rules --limit=5 --run       # paid: 5 sample rule cards
+ *   ... --rules --flash --run                            # Flash first, then Pro (daily quotas)
+ *   ... --rules-dir=../prava/src/data/rules
+ *
  * Groups: 1 warning … 8 additional plates, 9 markings.
  * ka needs GEMINI_API_KEY in .env; en/ru need google-cloud-key.json (or
  * GOOGLE_APPLICATION_CREDENTIALS). ffmpeg comes from ffmpeg-static (or FFMPEG_PATH / PATH).
@@ -35,16 +41,30 @@ import {
   cardAudioFile,
   isCardAudioLang,
   readCardAudioTexts,
+  readRuleCardTexts,
 } from './lib/card-audio';
 
 /** `--flash` uses Flash TTS (own daily quota, half the price) when Pro hits its limit */
-const FLASH = process.argv.includes('--flash');
-const MODEL = FLASH
-  ? 'gemini-2.5-flash-preview-tts'
-  : 'gemini-2.5-pro-preview-tts';
+/** `--model=<id>` overrides both, e.g. `gemini-3.1-flash-tts-preview` (own daily quota) */
+const MODEL_ARG = process.argv
+  .find((a) => a.startsWith('--model='))
+  ?.slice('--model='.length);
+const FLASH = process.argv.includes('--flash') || /flash/.test(MODEL_ARG ?? '');
+const MODEL =
+  MODEL_ARG ??
+  (FLASH ? 'gemini-2.5-flash-preview-tts' : 'gemini-2.5-pro-preview-tts');
+/**
+ * Gemini 3.x Flash leaves ~4 s pauses between sentences; shorten every pause over
+ * 0.6 s to ~0.45 s (on by default for 3.x models, `--squeeze-pauses` forces it).
+ */
+const SQUEEZE_PAUSES =
+  process.argv.includes('--squeeze-pauses') || /gemini-3/.test(MODEL);
 const VOICE = 'Kore';
-const STYLE =
-  'Read aloud in Georgian, clear, calm and friendly, like a driving instructor explaining a road sign';
+/** `--rules` records rule cards (`<rules-dir>/tutor/<lang>.json`) instead of sign groups */
+const RULES = process.argv.includes('--rules');
+const STYLE = `Read aloud in Georgian, clear, calm and friendly, like a driving instructor explaining a ${
+  RULES ? 'traffic rule' : 'road sign'
+}`;
 /** TTS USD per 1M tokens (Pro 1/20, Flash 0.5/10); audio is ~25 tokens/s. Georgian ~14 chars/s (estimate). */
 const PRICE_IN = FLASH ? 0.5 : 1;
 const PRICE_OUT = FLASH ? 10 : 20;
@@ -81,6 +101,9 @@ if (!isCardAudioLang(LANG_ARG)) {
 const LANG = LANG_ARG;
 const SIGNS_DIR = path.resolve(
   argValue('signs-dir') ?? '../prava/src/data/signs',
+);
+const RULES_DIR = path.resolve(
+  argValue('rules-dir') ?? '../prava/src/data/rules',
 );
 const OUT = path.resolve(
   argValue('out') ??
@@ -284,7 +307,18 @@ function encodeWebm(pcm: string, out: string) {
     '-i',
     pcm,
     '-af',
-    'silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse,loudnorm=I=-16:TP=-1.5',
+    [
+      'silenceremove=start_periods=1:start_threshold=-45dB',
+      'areverse',
+      'silenceremove=start_periods=1:start_threshold=-45dB',
+      'areverse',
+      ...(SQUEEZE_PAUSES
+        ? [
+            'silenceremove=stop_periods=-1:stop_duration=0.6:stop_threshold=-40dB:stop_silence=0.45',
+          ]
+        : []),
+      'loudnorm=I=-16:TP=-1.5',
+    ].join(','),
     '-ar',
     '48000',
     '-c:a',
@@ -303,17 +337,27 @@ function encodeWebm(pcm: string, out: string) {
 }
 
 async function main() {
-  if (!GROUPS_ARG) {
-    console.error('Pass --groups=1,2,… (only groups the owner approved).');
+  if (!RULES && !GROUPS_ARG) {
+    console.error(
+      'Pass --groups=1,2,… (only groups the owner approved) or --rules.',
+    );
     process.exit(1);
   }
-  const groups = new Set(GROUPS_ARG.split(',').map(Number));
-  const texts = readCardAudioTexts(SIGNS_DIR, LANG);
-  const picked = Object.entries(texts).filter(([slug]) =>
-    groups.has(groupOf(slug)),
-  );
+  const groups = new Set((GROUPS_ARG ?? '').split(',').map(Number));
+  const picked = RULES
+    ? Object.entries(readRuleCardTexts(RULES_DIR, LANG))
+    : Object.entries(readCardAudioTexts(SIGNS_DIR, LANG)).filter(([slug]) =>
+        groups.has(groupOf(slug)),
+      );
+  if (RULES && picked.length === 0) {
+    console.error(`No rule texts in ${path.join(RULES_DIR, 'tutor')}`);
+    process.exit(1);
+  }
 
-  const manifestFile = path.join(OUT, 'manifest.json');
+  const manifestFile = path.join(
+    OUT,
+    RULES ? 'manifest-rules.json' : 'manifest.json',
+  );
   const manifest = (
     fs.existsSync(manifestFile)
       ? JSON.parse(fs.readFileSync(manifestFile, 'utf8'))
@@ -338,7 +382,7 @@ async function main() {
       ? (estSec * AUDIO_TOKENS_PER_SEC * PRICE_OUT + chars * PRICE_IN) / 1e6
       : (chars * CHIRP_PRICE_PER_M_CHARS) / 1e6;
   console.log(
-    `Groups ${[...groups].join(',')}: ${picked.length} signs, ${jobs.size} distinct texts, ` +
+    `${RULES ? 'Rule cards' : `Groups ${[...groups].join(',')}`}: ${picked.length} cards, ${jobs.size} distinct texts, ` +
       `${jobs.size - missing.length} already recorded.`,
   );
   console.log(
