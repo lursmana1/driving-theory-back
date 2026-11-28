@@ -1,7 +1,11 @@
 import 'dotenv/config';
 import { promises as fs } from 'fs';
 import path from 'path';
-import { initPg, upsertQuestionRow } from './lib/pg-data-source';
+import {
+  describePgTarget,
+  initPg,
+  upsertQuestionRow,
+} from './lib/pg-data-source';
 import { Question } from '../src/questions/entities/question.entity';
 import { In } from 'typeorm';
 
@@ -13,6 +17,7 @@ type ImportArgs = {
   ruPath: string;
   enPath: string;
   dropQuestions: boolean;
+  yes: boolean;
 };
 
 type NormalizedRow = {
@@ -39,6 +44,7 @@ function parseArgs(): ImportArgs {
     ruPath: '',
     enPath: '',
     dropQuestions: false,
+    yes: false,
   };
 
   for (const arg of args) {
@@ -46,11 +52,12 @@ function parseArgs(): ImportArgs {
     if (arg.startsWith('--ru=')) out.ruPath = arg.slice('--ru='.length);
     if (arg.startsWith('--en=')) out.enPath = arg.slice('--en='.length);
     if (arg === '--drop-questions') out.dropQuestions = true;
+    if (arg === '--yes') out.yes = true;
   }
 
   if (!out.kaPath || !out.ruPath || !out.enPath) {
     throw new Error(
-      'Usage: npm run import:questions:csv -- --ka=./ka.csv --ru=./ru.csv --en=./en.csv [--drop-questions]',
+      'Usage: npm run import:questions:csv -- --ka=./ka.csv --ru=./ru.csv --en=./en.csv [--drop-questions] [--yes]',
     );
   }
 
@@ -198,12 +205,16 @@ function normalizeRow(row: AnyRow): NormalizedRow | null {
     answer_2: toStringOrUndefined(getFirstValue(row, ['answer_2', 'answer2'])),
     answer_3: toStringOrUndefined(getFirstValue(row, ['answer_3', 'answer3'])),
     answer_4: toStringOrUndefined(getFirstValue(row, ['answer_4', 'answer4'])),
-    ai_tutor: toStringOrUndefined(getFirstValue(row, ['ai_tutor', 'tutor', 'aiTutor'])),
+    ai_tutor: toStringOrUndefined(
+      getFirstValue(row, ['ai_tutor', 'tutor', 'aiTutor']),
+    ),
     hasImg: toIntOrUndefined(getFirstValue(row, ['hasImg', 'has_img'])),
     img: toStringOrUndefined(getFirstValue(row, ['img', 'image', 'image_url'])),
     audio: toStringOrUndefined(getFirstValue(row, ['audio', 'audio_url'])),
     subject: toIntOrUndefined(getFirstValue(row, ['subject', 'subject_id'])),
-    categories: parseCategories(getFirstValue(row, ['categories', 'category_ids'])),
+    categories: parseCategories(
+      getFirstValue(row, ['categories', 'category_ids']),
+    ),
   };
 }
 
@@ -253,9 +264,18 @@ async function readCsvFile(filePath: string): Promise<NormalizedRow[]> {
     .sort((a, b) => a.id - b.id);
 }
 
-
+/**
+ * Upserts the ka/ru/en files into `questions`. Dry run unless `--yes`: prints the target
+ * database and the row counts first, because `.env` may point at production.
+ *
+ * Only cells that have a value are written, so a file without `ai_tutor`, `audio` or `img`
+ * leaves those fields alone. An empty cell never clears a stored value (clear it with SQL).
+ * A row without question text only updates an existing (id, lang) row; otherwise it is skipped.
+ * `--drop-questions` empties the table first; everything runs in one transaction, so a failure
+ * part-way leaves the bank as it was.
+ */
 async function main() {
-  const { kaPath, ruPath, enPath, dropQuestions } = parseArgs();
+  const { kaPath, ruPath, enPath, dropQuestions, yes } = parseArgs();
 
   const [kaRows, ruRows, enRows] = await Promise.all([
     readCsvFile(kaPath),
@@ -266,57 +286,69 @@ async function main() {
   console.log(
     `CSV rows loaded | ka=${kaRows.length}, ru=${ruRows.length}, en=${enRows.length}`,
   );
+  console.log(`Target database: ${describePgTarget()}`);
 
   const ds = await initPg();
-  const repo = ds.getRepository(Question);
 
   try {
-    if (dropQuestions) {
-      console.log('Truncating questions table...');
-      await ds.query('TRUNCATE questions');
+    const existing = await ds.getRepository(Question).count();
+    console.log(
+      `questions now holds ${existing} rows. ` +
+        (dropQuestions
+          ? `--drop-questions would DELETE all ${existing} rows, then insert the file rows.`
+          : 'Rows in the files would be upserted; others stay.'),
+    );
+    if (!yes) {
+      console.log('Dry run: nothing written. Add --yes to import.');
+      return;
     }
 
-    let upserts = 0;
-    let processed = 0;
-
-    const applyRows = async (rows: NormalizedRow[], lang: Lang) => {
-      for (const row of rows) {
-        const set = compactSet(row, lang);
-        await upsertQuestionRow(repo, {
-          id: row.id,
-          lang,
-          question: String(set.question ?? ''),
-          correct_answer: (set.correct_answer as string) ?? null,
-          answer_1: (set.answer_1 as string) ?? null,
-          answer_2: (set.answer_2 as string) ?? null,
-          answer_3: (set.answer_3 as string) ?? null,
-          answer_4: (set.answer_4 as string) ?? null,
-          question_explained: (set.question_explained as string) ?? null,
-          ai_tutor: (set.ai_tutor as string) ?? null,
-          hasImg: (set.hasImg as number) ?? 0,
-          img: (set.img as string) ?? null,
-          audio: (set.audio as string) ?? null,
-          subject: (set.subject as number) ?? null,
-          categories: (set.categories as number[]) ?? [],
-        });
-        processed++;
-        upserts++;
-        if (processed % 500 === 0) {
-          console.log(`Processed ${processed} records...`);
-        }
+    await ds.transaction(async (manager) => {
+      const repo = manager.getRepository(Question);
+      if (dropQuestions) {
+        console.log('Truncating questions table...');
+        await manager.query('TRUNCATE questions');
       }
-    };
 
-    await applyRows(kaRows, 'ka');
-    await applyRows(ruRows, 'ru');
-    await applyRows(enRows, 'en');
+      let processed = 0;
+      let skipped = 0;
+      const applyRows = async (rows: NormalizedRow[], lang: Lang) => {
+        for (const row of rows) {
+          const set = compactSet(row, lang) as Partial<Question>;
+          if (set.question !== undefined) {
+            // Missing columns stay `undefined`, so the upsert leaves them as stored.
+            await upsertQuestionRow(repo, { ...set, id: row.id, lang });
+          } else {
+            // No question text: an INSERT would break NOT NULL (Postgres checks it before
+            // ON CONFLICT), so only update the columns this row carries on an existing row.
+            const result = Object.keys(set).length
+              ? await repo.update({ id: row.id, lang }, set)
+              : { affected: 0 };
+            if (!result.affected) {
+              skipped++;
+              console.warn(
+                `Skipped ${lang} #${row.id}: no question text and no row to update`,
+              );
+            }
+          }
+          processed++;
+          if (processed % 500 === 0) {
+            console.log(`Processed ${processed} records...`);
+          }
+        }
+      };
 
-    const total = await repo.count({
-      where: { lang: In(['ka', 'ru', 'en']) },
+      await applyRows(kaRows, 'ka');
+      await applyRows(ruRows, 'ru');
+      await applyRows(enRows, 'en');
+
+      const total = await repo.count({
+        where: { lang: In(['ka', 'ru', 'en']) },
+      });
+      console.log(
+        `Import complete. rows=${processed}, skipped=${skipped}, total rows in questions=${total}`,
+      );
     });
-    console.log(
-      `Import complete. upserts=${upserts}, total rows in questions=${total}`,
-    );
   } finally {
     await ds.destroy();
   }

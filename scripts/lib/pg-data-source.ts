@@ -34,6 +34,26 @@ export function createPgDataSource(
   });
 }
 
+/**
+ * `host:port/database` the scripts will connect to, without the password. Destructive scripts
+ * print it before doing anything, because `.env` may point at production.
+ */
+export function describePgTarget(): string {
+  const url = process.env.DATABASE_URL;
+  if (url) {
+    try {
+      const parsed = new URL(url);
+      return `${parsed.hostname}:${parsed.port || '5432'}${parsed.pathname}`;
+    } catch {
+      return '(unparseable DATABASE_URL)';
+    }
+  }
+  const host = process.env.PG_HOST || 'localhost';
+  const port = Number(process.env.PG_PORT) || 5432;
+  const db = process.env.PG_DATABASE || 'driving_theory_back';
+  return `${host}:${port}/${db}`;
+}
+
 export async function initPg(
   entities: EntityClass[] = [Question],
 ): Promise<DataSource> {

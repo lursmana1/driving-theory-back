@@ -18,12 +18,17 @@ function pgDataSource(): DataSource {
     password: process.env.PG_PASSWORD || '',
     database: process.env.PG_DATABASE || 'driving_theory_back',
     entities: [Category],
-    synchronize: true,
+    // Never let TypeORM alter tables from a script: it can drop columns that differ from
+    // the entity. On a new local DB, start the API once with DB_SYNCHRONIZE=true (local
+    // only, never a hosted DB) so the table exists before seeding.
+    synchronize: false,
   });
 }
 
 async function main() {
   const ds = pgDataSource();
+  const o = ds.options as { host?: string; port?: number; database?: string };
+  console.log(`Target database: ${o.host}:${o.port}/${o.database}`);
   await ds.initialize();
 
   const rows = await ds.query(`
