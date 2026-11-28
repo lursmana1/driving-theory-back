@@ -15,7 +15,6 @@ import {
 import { ExamAttemptsService } from './exam-attempts.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { parseLang } from '../common/utils/parse-lang.util.js';
-import { parseIdList } from '../common/utils/parse-ids.util.js';
 import {
   MAX_STATS_LIMIT,
   MAX_HISTORY_PAGE_SIZE,
@@ -61,14 +60,12 @@ export class ExamAttemptsController {
     @Query() query: StartAttemptQueryDto,
     @Query('lang') langQuery?: string,
     @Headers('accept-language') langHeader?: string,
-    @Query('subjects') subjects?: string,
-    @Query('categories') categories?: string,
     @Query('allSubjects') allSubjects?: string,
   ) {
     return this.attemptsService.startAttempt(req.user.userId, {
       lang: parseLang(langQuery, langHeader),
-      subjects: parseIdList(subjects),
-      categories: parseIdList(categories),
+      subjects: query.subjects,
+      categories: query.categories,
       count: query.count,
       allSubjects: allSubjects === 'true',
     });

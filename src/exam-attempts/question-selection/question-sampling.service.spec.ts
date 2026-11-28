@@ -150,6 +150,25 @@ describe('QuestionSamplingService', () => {
       expect(result).toEqual([]);
     });
 
+    it('never returns a question twice when the buckets overlap', async () => {
+      // Id 3 is a success id in a weak subject, so both queries can draw it.
+      const { service, builders } = setup([[1, 3], [3, 4], [90]]);
+      const result = await service.sampleWeighted(
+        FILTER,
+        30,
+        WEAKNESS,
+        FULL_RATIOS,
+      );
+
+      expect(result).toEqual([1, 3, 4, 90]);
+      expect(new Set(result).size).toBe(result.length);
+      // The random fill must not re-draw the overlapping id either.
+      const randomCall = (builders[2].andWhere.mock.calls as unknown[][]).find(
+        (call) => String(call[0]) === 'q.id NOT IN (:...exclude)',
+      );
+      expect(randomCall?.[1]).toEqual({ exclude: [1, 3, 4] });
+    });
+
     it('passes the ids it already picked to the random top-up', async () => {
       const { service, builders } = setup([[1, 2], [3]]);
       await service.sampleWeighted(FILTER, 30, WEAKNESS, FULL_RATIOS);
