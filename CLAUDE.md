@@ -25,7 +25,10 @@ The rule files below are the single source of truth, shared with Cursor. Edit th
 - Module map, APIs, helpers to reuse: @.cursor/rules/project-architecture.mdc
 - Known bugs and patterns not to copy: @.cursor/rules/known-weaknesses.mdc
 
-For feature work also read `docs/roadmap.md` and keep its order.
+For feature work also read `docs/roadmap.md` and keep its order. It starts with the current state; the last
+full audit is `docs/audit-2026-11-28.md` (shipped 2026-11-29) and `docs/release-audit-fixes.md` is the release
+template. Frontend questions (what it sends, which routes it calls): check the `prava` repo
+(`C:/Users/lursm/Desktop/prava`) before asking.
 Study plan / learning cards / card audio: resume from `docs/study-plan-status.md` (state, scripts, next steps).
 
 ## Non-negotiables

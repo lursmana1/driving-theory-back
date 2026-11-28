@@ -1,6 +1,27 @@
 # Release plan: backend audit fixes (branch `fix/audit-2026-11`)
 
-Prepared 2026-11-29. What changed and why: `docs/audit-2026-11-28.md` (sections "Done on fix/audit-2026-11"
+Prepared 2026-11-29.
+
+## Status: SHIPPED (2026-11-29)
+
+- **Deployed:** `main` = `430aad2` (merge of 5 commits) pushed on 2026-11-29; Coolify deployed it, live from
+  20:53 UTC on 2026-11-28 (00:53 Tbilisi).
+- **Before the push:**
+  - a Coolify backup from 20:26 UTC (3.07 MB, nothing changed in between);
+  - a local `docker build` of the image: OK; it boots to env validation, runs as `app`, and `bcrypt` loads.
+- **Prod smoke test (public routes):**
+  - `rules`, `categories`, `questions/:id`, `study-plans/preview`, `health` and `prava.ge`: 200.
+  - `leaderboard`: 401. `question-sync`: 404 (new version). `auth/me` and `exam-attempts/start` signed out: 401.
+- **Signed in (owner's browser):** the profile, streak, stats and study plan load. Real users' exam answers
+  kept arriving after the deploy.
+- **Step 7 done:** `uq_user_answers_attempt_question` added on prod (NOTICE "added"; 26 649 answers).
+- **API runtime log:** no `ERROR` lines since the start.
+- **Not done by me:** a full signed-in exam on prod, and a Google login. Do the step 5 checks once as a normal
+  user.
+- **Step 8 (branch cleanup):** still open. `fix/audit-2026-11` is pushed and merged; delete it after a quiet
+  day.
+
+What changed and why: `docs/audit-2026-11-28.md` (sections "Done on fix/audit-2026-11"
 and "Second batch").
 
 ## State when this was written
