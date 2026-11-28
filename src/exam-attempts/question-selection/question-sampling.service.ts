@@ -91,7 +91,11 @@ export class QuestionSamplingService {
       ),
     ]);
 
-    return [...mistakeRows, ...successRows];
+    // The buckets run in parallel and can overlap: a question the user usually gets right
+    // (success id) in a weak subject also matches the mistakes query. Drop the repeat so a
+    // ticket never holds a question twice; the random fill (and the top-up in
+    // QuestionSelectionService) makes up the missing slot.
+    return [...new Set([...mistakeRows, ...successRows])];
   }
 
   private async sampleMistakeIds(

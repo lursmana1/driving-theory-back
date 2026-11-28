@@ -29,8 +29,11 @@ function getCookieOptions(): CookieOptions {
   const isProduction = process.env.NODE_ENV === 'production';
   return {
     httpOnly: true,
-    // Cross-origin SPA (frontend on Vercel, API on Render) needs SameSite=None.
-    sameSite: isProduction ? 'none' : 'lax',
+    // Frontend (prava.ge) and API (api.prava.ge) are the same site, so Lax cookies still go
+    // with the frontend's credentialed requests, and cross-site requests never carry the
+    // session: CSRF protection no longer rests on the CORS check alone (audit A18). A frontend
+    // on a different registrable domain would need 'none' again.
+    sameSite: 'lax',
     secure: isProduction,
     path: '/',
     maxAge: ACCESS_TOKEN_MAX_AGE_MS,

@@ -18,14 +18,17 @@ import {
 } from '../common/constants/exam.constants.js';
 import {
   DEFAULT_GEORGIAN_EXAM_RULE,
-  isExamPassed,
   resolveGeorgianExamRule,
 } from '../common/utils/georgian-exam-rules.util.js';
-import { parsePgBoolean } from '../common/utils/pg-row.util.js';
+import { parsePgBoolean, parsePgInt } from '../common/utils/pg-row.util.js';
 import {
   SUBMIT_ANSWER_SQL,
   type SubmitAnswerRow,
 } from './submit-answer.query.js';
+import {
+  FINISH_ATTEMPT_SQL,
+  type FinishAttemptRow,
+} from './finish-attempt.query.js';
 import {
   attemptDeadline,
   computeAttemptDuration,
@@ -131,15 +134,45 @@ export class ExamAttemptsService {
     attemptId: number,
   ): Promise<{ completedAt: Date; passed: boolean; durationSeconds: number }> {
     const attempt = await this.queries.findAttemptForUser(attemptId, userId);
-    if (attempt.completedAt) {
+    if (attempt.completedAt) return this.storedResult(attempt);
+
+    const completedAt = this.settlementTime(attempt);
+    const rows = await this.manager.query<FinishAttemptRow[]>(
+      FINISH_ATTEMPT_SQL,
+      [
+        attempt.id,
+        userId,
+        completedAt,
+        computeAttemptDuration(attempt, completedAt),
+        this.passThreshold(attempt),
+      ],
+    );
+    const row = rows[0];
+    if (row) {
       return {
-        completedAt: attempt.completedAt,
-        passed: attempt.passed ?? false,
-        durationSeconds: resolveDisplayDuration(attempt) ?? 0,
+        completedAt: row.completedAt,
+        passed: parsePgBoolean(row.passed),
+        durationSeconds: parsePgInt(row.durationSeconds),
       };
     }
 
-    return this.completeAttempt(attempt, this.settlementTime(attempt));
+    // The last answer (or a second finish) settled the attempt between our read
+    // and the update: report what was stored rather than overwriting it.
+    return this.storedResult(
+      await this.queries.findAttemptForUser(attemptId, userId),
+    );
+  }
+
+  private storedResult(attempt: ExamAttempt): {
+    completedAt: Date;
+    passed: boolean;
+    durationSeconds: number;
+  } {
+    return {
+      completedAt: attempt.completedAt as Date,
+      passed: attempt.passed ?? false,
+      durationSeconds: resolveDisplayDuration(attempt) ?? 0,
+    };
   }
 
   getHistory(
@@ -168,31 +201,6 @@ export class ExamAttemptsService {
       : new Date();
   }
 
-  private async completeAttempt(
-    attempt: ExamAttempt,
-    completedAt: Date,
-    correctCount = (attempt.answers ?? []).filter((a) => a.correct).length,
-  ): Promise<{
-    completedAt: Date;
-    passed: boolean;
-    durationSeconds: number;
-  }> {
-    const passed = this.evaluatePass(attempt, correctCount);
-    const durationSeconds = computeAttemptDuration(attempt, completedAt);
-
-    await this.attemptRepo.update(attempt.id, {
-      completedAt,
-      passed,
-      durationSeconds,
-    });
-
-    attempt.completedAt = completedAt;
-    attempt.passed = passed;
-    attempt.durationSeconds = durationSeconds;
-
-    return { completedAt, passed, durationSeconds };
-  }
-
   private readSubmitAnswer(row: SubmitAnswerRow | undefined): {
     correct: boolean;
   } {
@@ -214,15 +222,12 @@ export class ExamAttemptsService {
     }
   }
 
-  private evaluatePass(attempt: ExamAttempt, correctCount: number): boolean {
-    if (attempt.minCorrectToPass != null) {
-      return isExamPassed(correctCount, attempt.minCorrectToPass);
-    }
-
-    const fallback = resolveGeorgianExamRule({
+  /** Frozen threshold, or the category rule for rows that predate freezing it. */
+  private passThreshold(attempt: ExamAttempt): number {
+    if (attempt.minCorrectToPass != null) return attempt.minCorrectToPass;
+    return resolveGeorgianExamRule({
       categories: attempt.categories,
       count: attempt.questionIds.length,
-    });
-    return isExamPassed(correctCount, fallback.minCorrectToPass);
+    }).minCorrectToPass;
   }
 }

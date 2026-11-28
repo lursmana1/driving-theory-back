@@ -11,7 +11,7 @@ import { ExamAttempt } from './entities/exam-attempt.entity';
 import { QuestionSelectionService } from './question-selection/question-selection.service';
 import { AttemptQueryService } from './attempt-query.service';
 import { SUBMIT_ANSWER_SQL } from './submit-answer.query';
-import { UserAnswer } from './entities/user-answer.entity';
+import { FINISH_ATTEMPT_SQL } from './finish-attempt.query';
 
 const HALF_HOUR_MS = 30 * 60 * 1000;
 
@@ -166,55 +166,57 @@ describe('ExamAttemptsService', () => {
   });
 
   describe('finishAttempt', () => {
-    it('passes when correct answers meet the frozen threshold', async () => {
-      queries.findAttemptForUser.mockResolvedValue(
-        openAttempt({
-          minCorrectToPass: 2,
-          answers: [
-            { questionId: 10, correct: true },
-            { questionId: 11, correct: true },
-          ] as UserAnswer[],
-        }),
-      );
+    /** The row FINISH_ATTEMPT_SQL returns when it settled the attempt. */
+    const settledRow = (passed: boolean, durationSeconds = 300) => ({
+      completedAt: new Date(),
+      passed,
+      durationSeconds,
+    });
+    const finishParams = (): unknown[] =>
+      (manager.query.mock.calls as unknown[][])[0][1] as unknown[];
+
+    it('settles in one conditional statement scoped to the user', async () => {
+      queries.findAttemptForUser.mockResolvedValue(openAttempt());
+      manager.query.mockResolvedValue([settledRow(true)]);
 
       await expect(service.finishAttempt(7, 1)).resolves.toMatchObject({
         passed: true,
+        durationSeconds: 300,
       });
+      expect(manager.query).toHaveBeenCalledWith(
+        FINISH_ATTEMPT_SQL,
+        expect.any(Array),
+      );
+      const [attemptId, userId] = finishParams();
+      expect([attemptId, userId]).toEqual([1, 7]);
+      expect(attemptRepo.update).not.toHaveBeenCalled();
     });
 
-    it('fails when correct answers fall short of the frozen threshold', async () => {
+    it('passes the frozen threshold to the statement', async () => {
       queries.findAttemptForUser.mockResolvedValue(
-        openAttempt({
-          minCorrectToPass: 2,
-          answers: [
-            { questionId: 10, correct: true },
-            { questionId: 11, correct: false },
-          ] as UserAnswer[],
-        }),
+        openAttempt({ minCorrectToPass: 2 }),
       );
+      manager.query.mockResolvedValue([settledRow(false)]);
 
       await expect(service.finishAttempt(7, 1)).resolves.toMatchObject({
         passed: false,
       });
+      expect(finishParams()[4]).toBe(2);
     });
 
     it('falls back to category rules when no threshold was frozen', async () => {
-      // Category 1 (B) requires 27 of 30 correct.
+      // Category 1 (B) requires 25 of 30 correct.
       queries.findAttemptForUser.mockResolvedValue(
         openAttempt({
           minCorrectToPass: null,
           categories: [1],
           questionIds: Array.from({ length: 30 }, (_, i) => i + 1),
-          answers: Array.from({ length: 27 }, (_, i) => ({
-            questionId: i + 1,
-            correct: true,
-          })) as UserAnswer[],
         }),
       );
+      manager.query.mockResolvedValue([settledRow(true)]);
 
-      await expect(service.finishAttempt(7, 1)).resolves.toMatchObject({
-        passed: true,
-      });
+      await service.finishAttempt(7, 1);
+      expect(finishParams()[4]).toBe(25);
     });
 
     it('grades an expired attempt as of its deadline, not the request time', async () => {
@@ -223,11 +225,30 @@ describe('ExamAttemptsService', () => {
       queries.findAttemptForUser.mockResolvedValue(
         openAttempt({ createdAt, endDate }),
       );
+      manager.query.mockResolvedValue([settledRow(false)]);
 
-      const result = await service.finishAttempt(7, 1);
+      await service.finishAttempt(7, 1);
 
-      expect(result.completedAt).toEqual(endDate);
-      expect(result.durationSeconds).toBe(HALF_HOUR_MS / 1000);
+      const [, , completedAt, durationSeconds] = finishParams();
+      expect(completedAt).toEqual(endDate);
+      expect(durationSeconds).toBe(HALF_HOUR_MS / 1000);
+    });
+
+    it('reports the stored result when the last answer settled it first', async () => {
+      const completedAt = new Date();
+      queries.findAttemptForUser
+        .mockResolvedValueOnce(openAttempt())
+        .mockResolvedValueOnce(
+          openAttempt({ completedAt, passed: true, durationSeconds: 120 }),
+        );
+      // The conditional update matched nothing: someone else completed it.
+      manager.query.mockResolvedValue([]);
+
+      await expect(service.finishAttempt(7, 1)).resolves.toMatchObject({
+        completedAt,
+        passed: true,
+      });
+      expect(queries.findAttemptForUser).toHaveBeenCalledTimes(2);
     });
 
     it('is idempotent once the attempt is already completed', async () => {
@@ -240,7 +261,7 @@ describe('ExamAttemptsService', () => {
         completedAt,
         passed: true,
       });
-      expect(attemptRepo.update).not.toHaveBeenCalled();
+      expect(manager.query).not.toHaveBeenCalled();
     });
   });
 });

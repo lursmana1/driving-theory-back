@@ -66,6 +66,8 @@ export class UsersService {
     Object.assign(user, data);
     if (data.password) {
       user.password = await bcrypt.hash(data.password, BCRYPT_SALT_ROUNDS);
+      // Same as a password reset: sessions signed with the old password stop working.
+      user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     }
     return toPublicUser(await this.saveUser(user));
   }

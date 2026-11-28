@@ -32,10 +32,10 @@ export class Question {
   answer_2: string;
 
   @Column({ type: 'text', nullable: true })
-  answer_3: string;
+  answer_3: string | null;
 
   @Column({ type: 'text', nullable: true })
-  answer_4: string;
+  answer_4: string | null;
 
   @Column({ type: 'int', nullable: true })
   subject: number | null;

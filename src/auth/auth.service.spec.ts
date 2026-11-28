@@ -154,6 +154,111 @@ describe('AuthService email handling', () => {
   });
 });
 
+describe('AuthService Google sign-in linking (audit A1)', () => {
+  it('drops a password set before Google verified the address and signs out its sessions', async () => {
+    const preRegistered = {
+      id: 5,
+      email: 'victim@gmail.com',
+      name: 'Squatter',
+      password: 'hash-set-by-someone',
+      googleId: null,
+      tokenVersion: 3,
+    } as unknown as Partial<User>;
+    const { service, repo } = setup([preRegistered]);
+
+    await service.validateOrCreateGoogleUser(
+      'g-5',
+      'victim@gmail.com',
+      'Victim',
+    );
+
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 5,
+        googleId: 'g-5',
+        password: null,
+        tokenVersion: 4,
+      }),
+    );
+  });
+
+  it('leaves an account alone when it is already linked to this Google id', async () => {
+    const linked = {
+      id: 7,
+      email: 'a@gmail.com',
+      googleId: 'g-7',
+      password: 'own-hash',
+      tokenVersion: 1,
+    } as unknown as User;
+    const { service, repo } = setup();
+    repo.findOneBy.mockResolvedValue(linked);
+
+    await service.validateOrCreateGoogleUser('g-7', 'a@gmail.com', 'A');
+
+    expect(repo.save).not.toHaveBeenCalled();
+    expect(linked.password).toBe('own-hash');
+  });
+
+  it('turns a lost first-sign-in race into the row the other request created', async () => {
+    const { service, repo } = setup();
+    const created = { id: 42, email: 'new@gmail.com', googleId: 'g-42' };
+    repo.save.mockRejectedValueOnce(
+      new QueryFailedError(
+        'INSERT',
+        [],
+        Object.assign(new Error('duplicate key'), { code: '23505' }),
+      ),
+    );
+    repo.findOneBy.mockResolvedValueOnce(null).mockResolvedValueOnce(created);
+
+    const result = await service.validateOrCreateGoogleUser(
+      'g-42',
+      'new@gmail.com',
+      'N',
+    );
+
+    expect(result.user.id).toBe(42);
+  });
+});
+
+describe('AuthService Google sign-in race with a password registration', () => {
+  it('still links and drops the password when the row appeared during the create', async () => {
+    const { service, repo, qb } = setup();
+    const registered = {
+      id: 8,
+      email: 'race@gmail.com',
+      googleId: null,
+      password: 'hash',
+      tokenVersion: 0,
+    } as unknown as User;
+    repo.save.mockRejectedValueOnce(
+      new QueryFailedError(
+        'INSERT',
+        [],
+        Object.assign(new Error('duplicate key'), { code: '23505' }),
+      ),
+    );
+    // First lookup finds nothing; after the failed insert the email lookup finds the row.
+    qb.getMany.mockResolvedValueOnce([]).mockResolvedValueOnce([registered]);
+
+    const result = await service.validateOrCreateGoogleUser(
+      'g-8',
+      'race@gmail.com',
+      'R',
+    );
+
+    expect(result.user.id).toBe(8);
+    expect(repo.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: 8,
+        googleId: 'g-8',
+        password: null,
+        tokenVersion: 1,
+      }),
+    );
+  });
+});
+
 describe('AuthService.getMe', () => {
   const nino = {
     id: 5,

@@ -12,7 +12,6 @@ import { QuestionsModule } from './questions/questions.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { UsersModule } from './users/users.module';
 import { UserStatsModule } from './user-stats/user-stats.module';
-import { QuestionSyncModule } from './question-sync/question-sync.module';
 import { PracticeAnswersModule } from './practice-answers/practice-answers.module';
 import { MistakeTrainerModule } from './mistake-trainer/mistake-trainer.module';
 import { StudyPlansModule } from './study-plans/study-plans.module';
@@ -43,7 +42,6 @@ import { SsrThrottlerGuard } from './common/guards/ssr-throttler.guard';
     UploadsModule,
     UsersModule,
     UserStatsModule,
-    QuestionSyncModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: SsrThrottlerGuard }],
 })

@@ -13,8 +13,9 @@ export class User {
   @Column({ unique: true })
   email: string;
 
-  @Column({ nullable: true })
-  password: string;
+  /** Null for Google-only accounts (and after a Google link dropped an unverified password). */
+  @Column({ type: 'varchar', nullable: true })
+  password: string | null;
 
   @Column({ nullable: true, unique: true })
   googleId: string;

@@ -63,3 +63,6 @@ export const MIN_EXAM_QUESTION_COUNT = 10;
 /** Width of the `chosenAnswer` column on user_answers / practice_answers. */
 export const MAX_CHOSEN_ANSWER_LENGTH = 500;
 export const MAX_EXAM_QUESTION_COUNT = 40;
+
+/** Most subject ids accepted on exam start (a category has ~32 subjects). */
+export const EXAM_MAX_SUBJECT_FILTER = 50;

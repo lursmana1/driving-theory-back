@@ -1,5 +1,13 @@
 import { ExecutionContext, Injectable } from '@nestjs/common';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
+import {
+  InjectThrottlerOptions,
+  InjectThrottlerStorage,
+  ThrottlerGuard,
+  type ThrottlerModuleOptions,
+  type ThrottlerStorage,
+} from '@nestjs/throttler';
 import { timingSafeEqual } from 'crypto';
 import type { Request } from 'express';
 
@@ -26,12 +34,24 @@ export function ssrKeyMatches(
  */
 @Injectable()
 export class SsrThrottlerGuard extends ThrottlerGuard {
+  constructor(
+    @InjectThrottlerOptions() options: ThrottlerModuleOptions,
+    @InjectThrottlerStorage() storageService: ThrottlerStorage,
+    reflector: Reflector,
+    private readonly config: ConfigService,
+  ) {
+    super(options, storageService, reflector);
+  }
+
   protected async shouldSkip(context: ExecutionContext): Promise<boolean> {
     if (context.getType() === 'http') {
       const req = context.switchToHttp().getRequest<Request>();
       if (
         req.method === 'GET' &&
-        ssrKeyMatches(req.headers[SSR_KEY_HEADER], process.env.SSR_API_KEY)
+        ssrKeyMatches(
+          req.headers[SSR_KEY_HEADER],
+          this.config.get<string>('SSR_API_KEY'),
+        )
       ) {
         return true;
       }

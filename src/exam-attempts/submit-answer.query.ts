@@ -130,6 +130,8 @@ completed AS (
   FROM graded g
   INNER JOIN inserted ins ON ins."attemptId" = g.id
   WHERE e.id = g.id
+    -- Re-checked on the locked row: a finish that committed meanwhile wins.
+    AND e."completedAt" IS NULL
     AND g.answered_count + 1 >= g.ticket_size
   RETURNING e.id
 )
