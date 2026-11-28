@@ -77,25 +77,48 @@ export class AuthService {
       throw new UnauthorizedException('Google account has no email');
     }
     const email = normalizeEmail(rawEmail);
-    let user =
-      (await this.usersRepository.findOneBy({ googleId })) ??
-      (await this.findByEmail(email))[0] ??
-      null;
+    let user = await this.findGoogleOrEmailUser(googleId, email);
 
     if (!user) {
-      user = this.usersRepository.create({
-        googleId,
-        email,
-        name,
-        type: 'user',
-      });
-      await this.usersRepository.save(user);
-    } else if (!user.googleId) {
+      try {
+        user = await this.usersRepository.save(
+          this.usersRepository.create({ googleId, email, name, type: 'user' }),
+        );
+        return this.generateToken(user);
+      } catch (err) {
+        // Lost a race: the same Google account signed in twice at once, or someone registered
+        // this address with a password a moment earlier. Use that row, and link it below.
+        if (!isUniqueViolation(err)) throw err;
+        user = await this.findGoogleOrEmailUser(googleId, email);
+        if (!user) throw err;
+      }
+    }
+
+    if (!user.googleId) {
       user.googleId = googleId;
+      if (user.password) {
+        // Emails are never verified at registration, so the password on this row may have been
+        // set by someone else who registered the address first (audit A1). Google has verified
+        // the address now: drop that password and sign out every session made with it. The owner
+        // can set a new password through "forgot password".
+        user.password = null;
+        user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+      }
       await this.usersRepository.save(user);
     }
 
     return this.generateToken(user);
+  }
+
+  private async findGoogleOrEmailUser(
+    googleId: string,
+    email: string,
+  ): Promise<User | null> {
+    return (
+      (await this.usersRepository.findOneBy({ googleId })) ??
+      (await this.findByEmail(email))[0] ??
+      null
+    );
   }
 
   async getMe(userId: number) {

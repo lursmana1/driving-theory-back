@@ -22,9 +22,15 @@ const MAX_LEADERBOARD_PAGE_SIZE = 100;
 export class LeaderboardController {
   constructor(private readonly leaderboardService: LeaderboardService) {}
 
+  /**
+   * Admin only until the leaderboard is in the product plan (owner, 2026-11-29). It was public:
+   * anonymous callers got ranked users' ids and full names, and `currentUser` was always empty
+   * because `req.user` only exists behind JwtAuthGuard (W4). No frontend page reads it.
+   */
   @Get()
+  @UseGuards(JwtAuthGuard, AdminGuard)
   async getLeaderboard(
-    @Req() req: { user?: { userId: number } },
+    @Req() req: { user: { userId: number } },
     @Query('page', new ParseIntPipe({ optional: true })) page?: number,
     @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
     @Query('size', new ParseIntPipe({ optional: true })) size?: number,
@@ -44,7 +50,7 @@ export class LeaderboardController {
       },
     );
     return this.leaderboardService.getLeaderboard(
-      req.user?.userId ?? null,
+      req.user.userId,
       current.id,
       pageNum,
       pageSize,
