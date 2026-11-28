@@ -7,10 +7,14 @@ Syncs the driving exam database using Gemini: **Georgian (`ka`) is the only sour
 - One API call per `id` (saves quota).
 - **Source:** `ka.question` + `ka.question_explained` (must be non-empty).
 - **Gemini outputs:** formal `question_explained` for **Russian and English** (from Georgian law), plus **AI Tutor** in **ka, ru, en**.
-- **Updates:**
-  - `ka`: `ai_tutor` only (Georgian legal text unchanged).
-  - `ru`: `question_explained` + `ai_tutor`
-  - `en`: `question_explained` + `ai_tutor`
+- **Updates** (`question-upsert.writer.ts`, one transaction per id):
+  - `ka`: `ai_tutor`; `question_explained` only when the stored one is a placeholder.
+  - `ru` / `en` (upsert, row created if missing): `question`, `answer_1..4`, `question_explained`,
+    `ai_tutor`, plus the language-neutral fields copied from ka (`correct_answer`, `img`, `hasImg`,
+    `subject`, `categories`). `answer_3/4` stay blank where ka has no such option.
+  - `audio` is never written: each language keeps its own recording. After a re-sync the stored
+    audio still speaks the **old** tutor text; clear `audio` for those rows and run `sync:audio` /
+    `sync:georgian` (paid) if the text changed materially.
 - **5-second** delay between IDs (~12 RPM, under 15 RPM).
 - **Skips** IDs where `ai_tutor` is already set on **ka, ru, and en** (saves daily quota).
 - **Retries** 429 / 503 with API-suggested wait.

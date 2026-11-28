@@ -12,14 +12,16 @@ query scoped by `req.user.userId`, no SQL interpolation, and an idempotent scrip
       forget their password are locked out. Needs a reset-token table (hashed token, expiry, single use),
       an email sender, and two rate-limited routes (request reset, confirm reset). Decide the email
       provider first.
-- [ ] **Leaderboard guard (W4).** `GET /leaderboard` reads `req.user` with no guard, so `currentUser` is
+- [x] **Leaderboard guard (W4).** Done on `fix/audit-2026-11` (2026-11-29): `GET /leaderboard` is admin-only; the leaderboard is not in the product plan (owner). Original note: `GET /leaderboard` reads `req.user` with no guard, so `currentUser` is
       always `userId: 0`, and anonymous callers see ranked users' ids, names and surnames. Add an
       optional-JWT guard and decide what a public caller may see, or drop the leaderboard from the landing.
 - [ ] **W3 constraint in production.** The code tolerates concurrent submits, but the race is only closed
-      once the operator removes duplicate `user_answers` rows and runs
-      `ALTER TABLE user_answers ADD CONSTRAINT uq_user_answers_attempt_question UNIQUE ("attemptId", "questionId")`.
-- [ ] **W12.** Remove the hardcoded `--yes` from `db:clear-exam-attempts` in `package.json`; print the
-      target host and row counts and require the operator to confirm.
+      once the constraint exists. Script ready on `fix/audit-2026-11`: run
+      `scripts/sql/10-user-answers-unique.sql` in the Coolify terminal (it refuses while duplicates exist).
+- [x] **W12.** Done on `fix/audit-2026-11` (2026-11-28): no baked-in `--yes`, dry run by default, target
+      host + counts printed, `--all-users` required for a full wipe, one transaction.
+- [x] **Google sign-in takeover (A1, audit 2026-11-28).** Done on `fix/audit-2026-11` (2026-11-29): linking
+      Google to a password account drops that password and signs out its sessions.
 
 ## 2. Next features
 

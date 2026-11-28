@@ -74,24 +74,24 @@ Everything here runs on PostgreSQL through the TypeORM query builder.
 
 ## Weakness Computation
 
-**Data source:** PostgreSQL `user_answers` table, joined with `exam_attempts` on `attemptId`.
+**Data sources:** exam answers (`user_answers` joined with `exam_attempts`) and graded practice
+answers (`practice_answers` with `correct IS NOT NULL`), both joined to live `questions` only.
 
-**Query:** Last `MAX_HISTORY_FOR_WEIGHTING` answers (newest first), selecting only `questionId`, `subject`, `correct`.
+**Query:** the newest `MAX_HISTORY_FOR_WEIGHTING / 2` rows from each source, merged, sorted newest
+first and cut to `MAX_HISTORY_FOR_WEIGHTING`.
 
-**Per answer:**
-- Wrong: `+1`
-- Correct: `-1`
+**Per question:** wrong adds `+1`, correct adds `-1`; the sum decides.
+- **Mistake:** `sum > 0`
+- **Success:** `sum < 0`
+- **Tie:** `sum = 0`, ignored
 
-**Per question and per subject:** Sum these values over all answers.
-
-**Classification:**
-- **Mistakes:** `sum > 0` → more wrong than right
-- **Success:** `sum < 0` → more right than wrong
-- **Tie:** `sum = 0` → ignored (not used in selection)
+**Per subject (rate, not sum):** only subjects with at least `MIN_SUBJECT_ATTEMPTS_FOR_STATS`
+answers count. Correct rate below 0.5 is a mistake subject, above 0.5 a success subject, exactly 0.5
+neither.
 
 **Example:**
 - Question 42: 3 wrong, 1 correct → sum = 2 → **mistake**
-- Subject 18: 5 wrong, 7 correct → sum = -2 → **success**
+- Subject 18: 5 wrong, 7 correct (rate 0.58, 12 answers) → **success subject**
 
 **Same question multiple times:** All answers for that question are summed. A question can appear in many attempts (correct and wrong); the net sum decides whether it is a mistake or success.
 
@@ -118,7 +118,10 @@ Questions from the full pool matching the base filter, excluding IDs already cho
 
 ### Deduplication
 
-- Success excludes all `mistakeIds`, so no question is both mistake and success.
+- Success excludes all `mistakeIds`, but the two buckets can still overlap: a success question in
+  a mistake **subject** matches both queries, and they run in parallel. The combined list is
+  deduplicated (`new Set`) before the random fill, which excludes everything already chosen and
+  makes up the slot (fixed 2026-11-28; before that a ticket could hold a question twice).
 - Random excludes `selectedIds` (mistakes + success), so no overlap.
 
 ### Order of selection
@@ -251,7 +254,7 @@ Samples mistakes + success + random according to ratios.
 | Pool smaller than count | Fallback random sample adds more (broader match if needed). |
 | Empty `mistakeIds` and `mistakeSubjects` | Mistake query is skipped entirely, returning 0 rows. |
 | Empty `successIds` and `successSubjects` | Success query is skipped entirely, returning 0 rows. |
-| Question in both mistake subject and success by id | Treated as mistake (question-level wins). |
+| Question in both mistake subject and success by id | Can be drawn by both buckets; kept once, random fills the gap. |
 | All answers tied (sum = 0) | No mistake/success IDs; selection is effectively random. |
 
 ---
