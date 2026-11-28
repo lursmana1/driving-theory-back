@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module';
 import { BlogsModule } from './blogs/blogs.module';
@@ -18,11 +18,13 @@ import { MistakeTrainerModule } from './mistake-trainer/mistake-trainer.module';
 import { StudyPlansModule } from './study-plans/study-plans.module';
 import { buildTypeOrmOptions } from './config/typeorm.config';
 import { validateEnv } from './config/env.validation';
+import { SsrThrottlerGuard } from './common/guards/ssr-throttler.guard';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     // Baseline ceiling for every route; auth routes tighten this with @Throttle.
+    // The frontend server's own GET calls skip it (SsrThrottlerGuard, SSR_API_KEY).
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
@@ -43,6 +45,6 @@ import { validateEnv } from './config/env.validation';
     UserStatsModule,
     QuestionSyncModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [{ provide: APP_GUARD, useClass: SsrThrottlerGuard }],
 })
 export class AppModule {}
