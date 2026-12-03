@@ -2,10 +2,12 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { Strategy, VerifyCallback } from 'passport-google-oauth20';
 import { ConfigService } from '@nestjs/config';
+import type { StateStore } from 'passport-oauth2';
 import {
   assertGoogleOAuthConfig,
   resolveGoogleCallbackUrl,
 } from './auth-url.util';
+import { GoogleStateStore } from './google-state.store';
 
 @Injectable()
 export class GoogleStrategy
@@ -29,6 +31,8 @@ export class GoogleStrategy
       callbackURL,
       scope: ['email', 'profile'],
       passReqToCallback: false,
+      // the library's type lists every call signature, the store has one of each
+      store: new GoogleStateStore() as StateStore,
     });
   }
 

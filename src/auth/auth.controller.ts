@@ -6,6 +6,7 @@ import {
   Res,
   Get,
   Req,
+  UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import type { CookieOptions, Request, Response } from 'express';
@@ -24,6 +25,7 @@ import {
   resolveGoogleLoginUrl,
 } from './auth-url.util';
 import { ACCESS_TOKEN_MAX_AGE_MS } from './auth.constants';
+import { GoogleLoginFailedFilter } from './google-login-failed.filter';
 
 function getCookieOptions(): CookieOptions {
   const isProduction = process.env.NODE_ENV === 'production';
@@ -65,6 +67,7 @@ export class AuthController {
 
   @Get('google/callback')
   @UseGuards(AuthGuard('google'))
+  @UseFilters(GoogleLoginFailedFilter)
   async googleAuthCallback(
     @Req()
     req: Request & { user: { googleId: string; email: string; name: string } },

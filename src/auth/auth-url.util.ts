@@ -36,6 +36,13 @@ export function resolveGoogleLoginUrl(): string {
   return `${resolveApiPublicUrl()}/auth/google`;
 }
 
+/** Frontend login page with its "Google sign-in failed" message. */
+export function resolveGoogleFailedUrl(): string {
+  const path = '/auth?error=google';
+  const site = normalizeEnvUrl(process.env.GOOGLE_REDIRECT_AFTER_LOGIN);
+  return site && URL.canParse(site) ? new URL(path, site).href : path;
+}
+
 export function assertGoogleOAuthConfig(): string[] {
   const warnings: string[] = [];
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();

@@ -72,6 +72,16 @@ describe('saved plan SQL', () => {
     expect(placeholders(DELETE_PLAN_SQL)).toEqual(['$1', '$2']);
   });
 
+  it.each([
+    ['upsert', UPSERT_PLAN_SQL],
+    ['update', UPDATE_PLAN_SQL],
+    ['delete', DELETE_PLAN_SQL],
+  ])('%s trims only the caller’s history, only after archiving', (_l, sql) => {
+    expect(sql).toMatch(
+      /DELETE FROM study_plan_history\s+WHERE EXISTS \(SELECT 1 FROM archived\)[\s\S]*WHERE "userId" = \$1::int\s+ORDER BY "endedAt" DESC, id DESC\s+OFFSET 29/,
+    );
+  });
+
   it('every write bumps the revision except a fresh insert (DB default 1)', () => {
     expect(UPSERT_PLAN_SQL).toContain('revision = study_plans.revision + 1');
     expect(UPDATE_PLAN_SQL).toContain('revision = revision + 1');

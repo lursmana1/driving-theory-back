@@ -44,11 +44,12 @@ scoped by `req.user.userId`, no SQL interpolation, and an idempotent script for 
 
 Details and evidence: `docs/audit-2026-11-28.md`.
 
-- [ ] **W5:** read the role from the DB row in `jwt.strategy.ts` `validate` (it already loads `tokenVersion`).
-- [ ] **W6:** OAuth `state` for Google login.
-- [ ] **W9:** uploads: drop SVG, check magic bytes, derive the extension from the validated type.
+- [x] **W5** (2026-12-03): read the role from the DB row in `jwt.strategy.ts` `validate` (it already loads `tokenVersion`).
+- [x] **W6** (2026-12-03, cookie store): OAuth `state` for Google login.
+- [x] **W9** (2026-12-03): uploads: drop SVG, check magic bytes, derive the extension from the validated type.
 - [ ] **Blogs:** DTO with length limits; delete replaced and removed images from S3.
-- [ ] **A14:** `@Throttle` on `PUT/DELETE /study-plans/me`; cap `study_plan_history` per user.
+- [x] **A14** (2026-12-03): `study_plan_history` keeps the newest 30 per user. No extra throttle: it counts per IP, and
+      classes share one.
 - [ ] **A19:** bounded DTOs for `GET /questions`, `GET /exam-attempts/rules`, `user-stats ?category=`.
 - [ ] **A21:** `@MaxLength` on name/surname/email/password in the register and user DTOs (list the new 400s
       first).

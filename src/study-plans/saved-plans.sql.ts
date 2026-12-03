@@ -1,3 +1,4 @@
+import { STUDY_PLAN_HISTORY_MAX_STORED } from '../common/constants/study-plan.constants.js';
 import type { StudyPlanProgress } from './study-plans.types.js';
 
 /**
@@ -35,6 +36,22 @@ old AS (
   WHERE "userId" = $1::int
 )`;
 
+/**
+ * After `archived`: keep the newest STUDY_PLAN_HISTORY_MAX_STORED past plans.
+ * The statement doesn't see the row `archived` just added, hence MAX - 1.
+ */
+const TRIM_HISTORY = `
+trimmed AS (
+  DELETE FROM study_plan_history
+  WHERE EXISTS (SELECT 1 FROM archived)
+    AND id IN (
+      SELECT id FROM study_plan_history
+      WHERE "userId" = $1::int
+      ORDER BY "endedAt" DESC, id DESC
+      OFFSET ${STUDY_PLAN_HISTORY_MAX_STORED - 1}
+    )
+)`;
+
 /** After `saved`: archive `old` when the write replaced it with another plan. */
 const ARCHIVE_REPLACED = `
 archived AS (
@@ -45,6 +62,7 @@ archived AS (
   WHERE (old."categoryId", old."dayCount", old."startDay")
       IS DISTINCT FROM ($2::smallint, $3::smallint, $4::date)
     AND ${HAS_PROGRESS('old')}
+  RETURNING id
 )`;
 
 /** No `baseRevision` (clients before revisions): create or replace, last write wins. */
@@ -69,7 +87,8 @@ saved AS (
     revision = study_plans.revision + 1
   RETURNING revision
 ),
-${ARCHIVE_REPLACED}
+${ARCHIVE_REPLACED},
+${TRIM_HISTORY}
 SELECT revision FROM saved`;
 
 /** `baseRevision: 0`: the client saw no plan; only creates. */
@@ -103,7 +122,8 @@ saved AS (
   WHERE "userId" = $1::int AND revision = $8::int
   RETURNING revision
 ),
-${ARCHIVE_REPLACED}
+${ARCHIVE_REPLACED},
+${TRIM_HISTORY}
 SELECT revision FROM saved`;
 
 /**
@@ -115,12 +135,17 @@ WITH gone AS (
   DELETE FROM study_plans
   WHERE "userId" = $1::int
   RETURNING "categoryId", "dayCount", "startDay", "examDay", progress, "createdAt"
-)
-INSERT INTO study_plan_history (${HISTORY_COLUMNS})
-SELECT $1::int, gone."categoryId", gone."dayCount", gone."startDay",
-  gone."examDay", gone.progress, gone."createdAt", $2::timestamptz
-FROM gone
-WHERE ${HAS_PROGRESS('gone')}`;
+),
+archived AS (
+  INSERT INTO study_plan_history (${HISTORY_COLUMNS})
+  SELECT $1::int, gone."categoryId", gone."dayCount", gone."startDay",
+    gone."examDay", gone.progress, gone."createdAt", $2::timestamptz
+  FROM gone
+  WHERE ${HAS_PROGRESS('gone')}
+  RETURNING id
+),
+${TRIM_HISTORY}
+SELECT id FROM archived`;
 
 export type PlanWriteValues = {
   userId: number;

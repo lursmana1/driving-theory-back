@@ -3,6 +3,10 @@ import { ConfigService } from '@nestjs/config';
 import { S3Client } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import { randomUUID } from 'crypto';
+import {
+  IMAGE_EXTENSIONS,
+  type ImageMimetype,
+} from '../common/constants/upload.constants.js';
 
 @Injectable()
 export class S3Service {
@@ -28,13 +32,15 @@ export class S3Service {
     });
   }
 
+  /** Images only: the file must have passed `validateImageFile` first. */
   async uploadPublicFile(params: {
     file: Express.Multer.File;
     folder: string;
     keyPrefix?: string;
   }): Promise<{ key: string; url: string }> {
     const { file, folder, keyPrefix } = params;
-    const ext = this.getFileExtension(file.originalname);
+    const ext = IMAGE_EXTENSIONS[file.mimetype as ImageMimetype];
+    if (!ext) throw new Error(`Not an accepted image type: ${file.mimetype}`);
     const key = keyPrefix
       ? `${folder}/${keyPrefix}/${randomUUID()}${ext}`
       : `${folder}/${randomUUID()}${ext}`;
@@ -52,10 +58,5 @@ export class S3Service {
 
     await upload.done();
     return { key, url: `${this.publicBaseUrl}/${key}` };
-  }
-
-  private getFileExtension(filename: string): string {
-    const ext = filename?.includes('.') ? filename.split('.').pop() : '';
-    return ext ? `.${ext.toLowerCase()}` : '';
   }
 }
