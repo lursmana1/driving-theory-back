@@ -133,6 +133,9 @@ export const STUDY_PLAN_SHIFT_MAX_DAYS = 365;
 /** Plans GET /study-plans/history returns (newest first). */
 export const STUDY_PLAN_HISTORY_LIMIT = 10;
 
+/** Past plans stored per user; archiving another one drops the oldest (A14). */
+export const STUDY_PLAN_HISTORY_MAX_STORED = 30;
+
 /** Hex characters of a plan day's content hash (`PlanDay.hash`, progress `dayHashes`). */
 export const STUDY_PLAN_DAY_HASH_LENGTH = 12;
 

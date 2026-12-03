@@ -4,13 +4,16 @@ import { PassportStrategy } from '@nestjs/passport';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { Repository } from 'typeorm';
+import { readCookie } from '../common/utils/cookie.util.js';
 import { parsePgInt } from '../common/utils/pg-row.util.js';
 import { User } from '../users/entities/user.entity';
+import type { UserRole } from './user-role';
 
 export type JwtPayload = {
   sub: number;
   email: string;
-  type?: 'admin' | 'user';
+  /** Still signed, never trusted: the role comes from the user row. */
+  type?: UserRole;
   /** `users.tokenVersion` at signing time; absent on older tokens. */
   ver?: number;
 };
@@ -18,16 +21,7 @@ export type JwtPayload = {
 function cookieExtractor(req?: {
   headers?: { cookie?: string };
 }): string | null {
-  // No cookie-parser dependency: parse raw Cookie header.
-  const cookieHeader: string | undefined = req?.headers?.cookie;
-  if (!cookieHeader) return null;
-
-  const parts = cookieHeader.split(';').map((p) => p.trim());
-  const tokenPart = parts.find((p) => p.startsWith('access_token='));
-  if (!tokenPart) return null;
-
-  const token = tokenPart.substring('access_token='.length);
-  return token || null;
+  return readCookie(req?.headers?.cookie, 'access_token');
 }
 
 @Injectable()
@@ -55,14 +49,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   /**
    * Rejects a token signed before the user's last password reset
    * (`tokenVersion`), or whose user no longer exists. Tokens from before this
-   * check have no `ver` and count as version 0. One primary-key read per
+   * check have no `ver` and count as version 0. The role is read from the
+   * same row, so a role change works at once (W5). One primary-key read per
    * authenticated request.
    */
   async validate(payload: JwtPayload) {
-    const [row] = await this.users.query<{ tokenVersion: number | string }[]>(
-      'SELECT "tokenVersion" FROM users WHERE id = $1',
-      [payload.sub],
-    );
+    const [row] = await this.users.query<
+      { tokenVersion: number | string; type: string }[]
+    >('SELECT "tokenVersion", type FROM users WHERE id = $1', [payload.sub]);
     if (!row || parsePgInt(row.tokenVersion) !== (payload.ver ?? 0)) {
       throw new UnauthorizedException();
     }
@@ -71,7 +65,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     return {
       userId: payload.sub,
       email: payload.email,
-      type: payload.type ?? 'user',
+      type: (row.type === 'admin' ? 'admin' : 'user') satisfies UserRole,
     };
   }
 }
