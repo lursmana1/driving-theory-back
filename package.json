@@ -50,7 +50,6 @@
     "db:link-sign-cards": "ts-node -r tsconfig-paths/register scripts/link-sign-cards.ts",
     "db:export-cards-sql": "ts-node -r tsconfig-paths/register scripts/export-cards-sql.ts",
     "db:clear-exam-attempts": "ts-node -r tsconfig-paths/register scripts/clear-exam-attempts.ts",
-    "db:ensure-user-answers-unique": "ts-node -r tsconfig-paths/register scripts/ensure-user-answers-unique.ts",
     "db:ensure-questions-archived": "ts-node -r tsconfig-paths/register scripts/ensure-questions-archived.ts",
     "db:check-question-bank": "ts-node -r tsconfig-paths/register scripts/check-question-bank.ts",
     "db:archive-outdated": "ts-node -r tsconfig-paths/register scripts/archive-outdated-questions.ts",
