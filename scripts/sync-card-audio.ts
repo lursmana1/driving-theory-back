@@ -31,6 +31,7 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import { createRequire } from 'module';
 import textToSpeech from '@google-cloud/text-to-speech';
+import { kaSpeech } from '../src/common/utils/ka-speech';
 import {
   cardAudioFile,
   isCardAudioLang,
@@ -169,7 +170,7 @@ async function speak(key: string, text: string, pcm: string): Promise<Usage> {
             'x-goog-api-key': key,
           },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: `${STYLE}: ${text}` }] }],
+            contents: [{ parts: [{ text: `${STYLE}: ${kaSpeech(text)}` }] }],
             generationConfig: {
               responseModalities: ['AUDIO'],
               speechConfig: {

@@ -7,6 +7,7 @@ import {
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { initPg } from './lib/pg-data-source';
 import { parseIdsArg } from './lib/tutor-audio-args';
+import { kaSpeechCheck } from '../src/common/utils/ka-speech';
 
 // ---------------------------------------------------------------------------
 // Config (override: GEMINI_TTS_MODEL)
@@ -57,39 +58,20 @@ type ExtractedTtsAudio = {
 };
 
 // ---------------------------------------------------------------------------
-// Georgian text for TTS (digits → words)
+// Georgian text for TTS: numbers, units, sign numbers, Roman numerals → words
+// (shared converter, src/common/utils/ka-speech.ts). Never "/" → „პროცენტი“.
 // ---------------------------------------------------------------------------
 
-function prepareGeorgianText(text: string): string {
-  const numMap: Record<string, string> = {
-    '1': 'ერთი',
-    '2': 'ორი',
-    '3': 'სამი',
-    '4': 'ოთხი',
-    '5': 'ხუთი',
-    '6': 'ექვსი',
-    '7': 'შვიდი',
-    '8': 'რვა',
-    '9': 'ცხრა',
-    '10': 'ათი',
-    '11': 'თერთმეტი',
-    '12': 'თორმეტი',
-    '13': 'ცამეტი',
-    '14': 'თოთხმეტი',
-    '15': 'თხუთმეტი',
-    '16': 'თექვსმეტი',
-    '17': 'ჩვიდმეტი',
-    '18': 'თვრამეტი',
-    '19': 'ცხრამეტი',
-    '20': 'ოცი',
-  };
-  return text
-    .replace(/^\s*გამარჯობა[!.,:;]?\s*/i, '')
-    .replace(/\bგამარჯობა[!.,:;]?\s*/gi, '')
-    .replace(/\b(\d+)\b/g, (m) => numMap[m] || m)
-    .replace(/\//g, ' პროცენტი ')
-    .replace(/\s+/g, ' ')
-    .trim();
+function prepareGeorgianText(text: string, id?: number): string {
+  const { text: spoken, flags } = kaSpeechCheck(
+    text.replace(/(^|[\s.!?])გამარჯობა[!.,:;]?\s*/g, '$1'),
+  );
+  if (flags.length) {
+    console.warn(
+      `[${id ?? '?'}] ka speech: check these forms: ${flags.join(' | ')}`,
+    );
+  }
+  return spoken;
 }
 
 // ---------------------------------------------------------------------------
@@ -460,7 +442,7 @@ async function main() {
     if (!raw) continue;
 
     let currentAudio = (doc.audio ?? '').trim();
-    const text = prepareGeorgianText(raw);
+    const text = prepareGeorgianText(raw, doc.id);
     const baseKey = `audio/ka/tutor_${doc.id}`;
 
     // Drop dead DB URLs (e.g. id 2 pointed at missing tutor_2.mp3)
